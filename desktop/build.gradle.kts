@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -64,7 +65,7 @@ val fatJar = tasks.register<Jar>("fatJar") {
 
 val versionPropsFile = rootProject.file("version.properties")
 val appVersion = if (versionPropsFile.exists()) {
-    val p = java.util.Properties()
+    val p = Properties()
     versionPropsFile.inputStream().use { p.load(it) }
     "${p.getProperty("major", "1")}.${p.getProperty("minor", "0")}.${p.getProperty("patch", "0")}"
 } else "1.0.0"
