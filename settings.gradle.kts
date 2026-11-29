@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "pShare"
-include(":app", ":desktop")
+include(":app", ":desktop", ":sync-core")
