@@ -92,9 +92,75 @@ jobs:
           path: '**/build/reports/tests/'
           if-no-files-found: ignore
 
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Locate and add WiX to PATH
+        shell: pwsh
+        run: |
+          $wixPaths = @(
+            "C:\Program Files (x86)\WiX Toolset v3.14\bin",
+            "C:\Program Files (x86)\WiX Toolset v3.11\bin",
+            "$env:WIX\bin"
+          )
+          $found = $false
+          foreach ($p in $wixPaths) {
+            if ($p -and (Test-Path $p)) {
+              Write-Host "Found WiX at $p"
+              $p | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              $found = $true
+              break
+            }
+          }
+          if (-not $found) {
+            Write-Host "WiX not found in standard paths, downloading WiX 3.14 binaries..."
+            Invoke-WebRequest -Uri "https://github.com/wixtoolset/wix3/releases/download/wix314rtm/wix314-binaries.zip" -OutFile "$env:TEMP\wix314.zip"
+            Expand-Archive -Path "$env:TEMP\wix314.zip" -DestinationPath "C:\wix314"
+            "C:\wix314" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Build Windows packages
+        run: ./gradlew.bat --no-daemon :desktop:packageWindows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pShare-windows-portable
+          path: desktop/build/dist/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pShare-windows-installer
+          path: desktop/build/dist/installer/*.msi
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
       - name: GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.APK_DIR }}/*.apk
+          files: dist-release/*
           generate_release_notes: true

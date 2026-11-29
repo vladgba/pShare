@@ -10,6 +10,11 @@ application {
     applicationName = "pShare"
 }
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -57,6 +62,13 @@ val fatJar = tasks.register<Jar>("fatJar") {
     })
 }
 
+val versionPropsFile = rootProject.file("version.properties")
+val appVersion = if (versionPropsFile.exists()) {
+    val p = java.util.Properties()
+    versionPropsFile.inputStream().use { p.load(it) }
+    "${p.getProperty("major", "1")}.${p.getProperty("minor", "0")}.${p.getProperty("patch", "0")}"
+} else "1.0.0"
+
 // 1. Portable Version: Standalone application directory with pShare.exe and bundled JRE
 val packagePortable = tasks.register<Exec>("packagePortable") {
     dependsOn(fatJar)
@@ -78,15 +90,15 @@ val packagePortable = tasks.register<Exec>("packagePortable") {
 }
 
 // Zip the portable folder into pShare-windows-portable.zip
-tasks.register<Zip>("zipPortable") {
+val zipPortable = tasks.register<Zip>("zipPortable") {
     dependsOn(packagePortable)
     archiveFileName.set("pShare-windows-portable.zip")
     destinationDirectory.set(layout.buildDirectory.dir("dist"))
     from(layout.buildDirectory.dir("dist/portable"))
 }
 
-// 2. Installable Version: Windows MSI installer (pShare-1.0.msi)
-tasks.register<Exec>("packageInstaller") {
+// 2. Installable Version: Windows MSI installer (pShare-1.0.0.msi)
+val packageInstaller = tasks.register<Exec>("packageInstaller") {
     dependsOn(fatJar)
     val outputDir = layout.buildDirectory.dir("dist/installer").get().asFile
     val jarFile = fatJar.get().archiveFile.get().asFile
@@ -94,9 +106,16 @@ tasks.register<Exec>("packageInstaller") {
         outputDir.deleteRecursively()
         outputDir.mkdirs()
     }
-    val wixPath = "C:\\Users\\User\\.wix311"
+    val wixCandidates = listOf(
+        System.getenv("WIX_PATH"),
+        System.getenv("WIX")?.let { "$it\\bin" },
+        "C:\\Program Files (x86)\\WiX Toolset v3.14\\bin",
+        "C:\\Program Files (x86)\\WiX Toolset v3.11\\bin",
+        "C:\\Users\\User\\.wix311"
+    ).filterNotNull()
     val existingPath = System.getenv("PATH") ?: ""
-    environment("PATH", "$wixPath;$existingPath")
+    val extraPath = wixCandidates.joinToString(";")
+    environment("PATH", "$extraPath;$existingPath")
     commandLine(
         "jpackage",
         "--type", "msi",
@@ -104,9 +123,15 @@ tasks.register<Exec>("packageInstaller") {
         "--main-jar", jarFile.name,
         "--main-class", "x.vladgba.share.desktop.MainKt",
         "--name", "pShare",
-        "--app-version", "1.0.0",
+        "--app-version", appVersion,
         "--dest", outputDir.absolutePath,
         "--win-shortcut",
         "--win-menu"
     )
+}
+
+tasks.register("packageWindows") {
+    group = "distribution"
+    description = "Packages both portable zip and MSI installer for Windows"
+    dependsOn(zipPortable, packageInstaller)
 }
